@@ -8,6 +8,7 @@ import android.os.Looper
 import android.service.dreams.DreamService
 import android.util.Log
 import android.view.KeyEvent
+import android.view.animation.LinearInterpolator
 import android.widget.ImageView
 import android.widget.Toast
 import androidx.preference.PreferenceManager
@@ -15,6 +16,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
+import kotlin.random.Random
 
 /**
  * Screensaver die willekeurige wallpapers toont vanaf de WallFlow HTTP-server
@@ -74,6 +76,8 @@ class WallFlowDreamService : DreamService() {
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         mainHandler.removeCallbacks(tickRunnable)
+        imageA.animate().cancel()
+        imageB.animate().cancel()
         executor.shutdownNow()
     }
 
@@ -278,6 +282,55 @@ class WallFlowDreamService : DreamService() {
         }
     }
 
+    /**
+     * Ken Burns-effect: laat de afbeelding gedurende de hele weergavetijd
+     * langzaam in- of uitzoomen en een stukje schuiven, zodat het op bewegend
+     * beeld lijkt. Schaal blijft altijd >= 1 en de verschuiving blijft binnen
+     * de speelruimte die de schaal oplevert, dus er komen nooit zwarte randen
+     * in beeld. Uit te zetten via de instellingen (PREF_KEN_BURNS).
+     */
+    private fun applyKenBurns(view: ImageView) {
+        view.animate().cancel()
+
+        val enabled = PreferenceManager.getDefaultSharedPreferences(this)
+            .getBoolean(PREF_KEN_BURNS, true)
+
+        if (!enabled) {
+            view.scaleX = 1f
+            view.scaleY = 1f
+            view.translationX = 0f
+            view.translationY = 0f
+            return
+        }
+
+        val width = if (view.width > 0) view.width else resources.displayMetrics.widthPixels
+        val height = if (view.height > 0) view.height else resources.displayMetrics.heightPixels
+
+        val zoomIn = Random.nextBoolean()
+        val startScale = if (zoomIn) KEN_BURNS_MIN_SCALE else KEN_BURNS_MAX_SCALE
+        val endScale = if (zoomIn) KEN_BURNS_MAX_SCALE else KEN_BURNS_MIN_SCALE
+
+        // Willekeurige verschuiving binnen 80% van de speelruimte bij die schaal.
+        fun offset(scale: Float, dimension: Int): Float {
+            val slack = (scale - 1f) / 2f * dimension
+            return (Random.nextFloat() * 2f - 1f) * slack * 0.8f
+        }
+
+        view.scaleX = startScale
+        view.scaleY = startScale
+        view.translationX = offset(startScale, width)
+        view.translationY = offset(startScale, height)
+
+        view.animate()
+            .scaleX(endScale)
+            .scaleY(endScale)
+            .translationX(offset(endScale, width))
+            .translationY(offset(endScale, height))
+            .setDuration(INTERVAL_MS + FADE_DURATION_MS * 2)
+            .setInterpolator(LinearInterpolator())
+            .start()
+    }
+
     private fun crossfadeTo(bitmap: Bitmap) {
         val incoming = if (showingA) imageB else imageA
         val outgoing = if (showingA) imageA else imageB
@@ -285,6 +338,7 @@ class WallFlowDreamService : DreamService() {
         incoming.setImageBitmap(bitmap)
         incoming.alpha = 0f
         incoming.visibility = ImageView.VISIBLE
+        applyKenBurns(incoming)
 
         ObjectAnimator.ofFloat(incoming, "alpha", 0f, 1f).apply {
             duration = FADE_DURATION_MS
@@ -304,5 +358,8 @@ class WallFlowDreamService : DreamService() {
         private const val PREF_SERVER_URL = "server_url"
         private const val INTERVAL_MS = 30_000L
         private const val FADE_DURATION_MS = 1500L
+        const val PREF_KEN_BURNS = "ken_burns"
+        private const val KEN_BURNS_MIN_SCALE = 1.06f
+        private const val KEN_BURNS_MAX_SCALE = 1.20f
     }
 }

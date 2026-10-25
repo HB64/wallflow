@@ -7,6 +7,10 @@
     <string name="pref_server_title">WallFlow-server</string>
     <string name="pref_server_summary">Adres van de WallFlow-server, bijv. 192.168.178.75:8180</string>
 
+    <string name="pref_category_display">Weergave</string>
+    <string name="pref_ken_burns_title">Langzaam bewegen en zoomen</string>
+    <string name="pref_ken_burns_summary">Beweegt en zoomt elke wallpaper rustig, zodat het op bewegend beeld lijkt</string>
+
     <string name="pref_category_manage">Beheer</string>
     <string name="pref_tags_title">Tags beheren</string>
     <string name="pref_tags_summary">Include/exclude-tags bekijken, toevoegen of verwijderen</string>

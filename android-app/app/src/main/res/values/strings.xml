@@ -7,6 +7,10 @@
     <string name="pref_server_title">WallFlow server</string>
     <string name="pref_server_summary">Address of the WallFlow server, e.g. 192.168.178.75:8180</string>
 
+    <string name="pref_category_display">Display</string>
+    <string name="pref_ken_burns_title">Slow pan and zoom</string>
+    <string name="pref_ken_burns_summary">Gently moves and zooms each wallpaper so it feels like moving footage</string>
+
     <string name="pref_category_manage">Manage</string>
     <string name="pref_tags_title">Manage tags</string>
     <string name="pref_tags_summary">View, add or remove include/exclude tags</string>

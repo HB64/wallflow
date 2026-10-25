@@ -15,6 +15,16 @@
 
     </PreferenceCategory>
 
+    <PreferenceCategory android:title="@string/pref_category_display">
+
+        <SwitchPreferenceCompat
+            android:key="ken_burns"
+            android:title="@string/pref_ken_burns_title"
+            android:summary="@string/pref_ken_burns_summary"
+            android:defaultValue="true" />
+
+    </PreferenceCategory>
+
     <PreferenceCategory android:title="@string/pref_category_manage">
 
         <Preference
