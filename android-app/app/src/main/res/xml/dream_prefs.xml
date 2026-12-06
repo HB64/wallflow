@@ -39,6 +39,19 @@
 
     </PreferenceCategory>
 
+    <PreferenceCategory android:title="@string/pref_category_plugin">
+
+        <Preference
+            android:key="plugin_status"
+            android:title="@string/pref_plugin_status_title" />
+
+        <Preference
+            android:key="open_licences"
+            android:title="@string/pref_licences_title"
+            android:summary="@string/pref_licences_summary" />
+
+    </PreferenceCategory>
+
     <PreferenceCategory android:title="@string/pref_category_system">
 
         <Preference

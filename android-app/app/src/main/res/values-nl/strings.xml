@@ -45,4 +45,20 @@
     <string name="msg_wallpaper_delete_failed">Verwijderen mislukt: %1$s</string>
     <string name="dialog_delete_title">Verwijderen</string>
     <string name="dialog_delete_message">Weet je zeker dat je \"%1$s\" wilt verwijderen?</string>
+
+    <!-- ATV Launcher-achtergrondplugin -->
+    <string name="wallpaper_plugin_name">WallFlow</string>
+    <string name="wallpaper_plugin_description">Een kleine dagelijkse selectie wallpapers van je WallFlow-server</string>
+
+    <!-- Pluginstatus in instellingen -->
+    <string name="pref_category_plugin">ATV Launcher-achtergrondplugin</string>
+    <string name="pref_plugin_status_title">Pluginstatus</string>
+    <string name="pref_plugin_status_summary">Klaar voor de launcher: %1$d (batch: %2$d)\nGetoond in deze ronde: %3$d\nLaatste wissel: %4$s\nLaatste melding: %5$s</string>
+    <string name="pref_plugin_status_none">nog niet</string>
+    <string name="pref_plugin_status_report">%1$s, server antwoordde %2$s</string>
+    <string name="pref_plugin_status_report_failed">%1$s, mislukt (geen verbinding)</string>
+
+    <!-- Licenties -->
+    <string name="pref_licences_title">Licenties</string>
+    <string name="pref_licences_summary">Open-sourcesoftware die deze app gebruikt</string>
 </resources>

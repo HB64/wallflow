@@ -67,5 +67,24 @@
                 android:resource="@xml/dream_info" />
         </service>
 
+        <!-- ATV Launcher wallpaper plugin: only the launcher can bind it and read the pictures. -->
+        <service
+            android:name=".WallFlowWallpaperService"
+            android:exported="true"
+            android:permission="ca.dstudio.atvlauncher.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="ca.dstudio.atvlauncher.wallpaper.SERVICE" />
+            </intent-filter>
+            <meta-data
+                android:name="ca.dstudio.atvlauncher.wallpaper.INFO"
+                android:resource="@xml/wallpaper_info" />
+        </service>
+
+        <provider
+            android:name=".WallFlowWallpaperFiles"
+            android:authorities="${applicationId}.wallpapers"
+            android:exported="true"
+            android:readPermission="ca.dstudio.atvlauncher.permission.BIND_WALLPAPER" />
+
     </application>
 </manifest>

@@ -45,4 +45,21 @@
     <string name="msg_wallpaper_delete_failed">Failed to delete: %1$s</string>
     <string name="dialog_delete_title">Delete</string>
     <string name="dialog_delete_message">Are you sure you want to delete \"%1$s\"?</string>
+
+    <!-- ATV Launcher wallpaper plugin -->
+    <string name="wallpaper_plugin_name">WallFlow</string>
+    <string name="wallpaper_plugin_description">A small daily selection of wallpapers from your WallFlow server</string>
+
+    <!-- Plugin status in settings -->
+    <string name="pref_category_plugin">ATV Launcher wallpaper plugin</string>
+    <string name="pref_plugin_status_title">Plugin status</string>
+    <string name="pref_plugin_status_summary">Ready for the launcher: %1$d (batch: %2$d)\nShown this round: %3$d\nLast refresh: %4$s\nLast report: %5$s</string>
+    <string name="pref_plugin_status_none">not yet</string>
+    <string name="pref_plugin_status_report">%1$s, server answered %2$s</string>
+    <string name="pref_plugin_status_report_failed">%1$s, failed (no connection)</string>
+
+    <!-- Licences -->
+    <string name="pref_licences_title">Licences</string>
+    <string name="pref_licences_summary">Open-source software used by this app</string>
+    <string name="licence_notice" translatable="false">ATV Launcher Wallpaper API\nCopyright 2026 DStudio\n\nThis product includes the ATV Launcher Wallpaper API, developed by DStudio (https://github.com/dstio/wallpaper-api), licensed under the Apache License, Version 2.0.</string>
 </resources>

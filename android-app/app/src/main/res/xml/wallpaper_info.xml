@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<wallpaper-provider xmlns:app="http://schemas.android.com/apk/res-auto"
+    app:wallpaperLabel="@string/wallpaper_plugin_name"
+    app:wallpaperDescription="@string/wallpaper_plugin_description"
+    app:wallpaperKind="items"
+    app:wallpaperTypes="image"
+    app:refreshIntervalMs="3600000"
+    app:apiVersion="2" />
