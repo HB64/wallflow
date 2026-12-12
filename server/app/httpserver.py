@@ -165,7 +165,7 @@ UI_HTML = """<!DOCTYPE html>
     <input type="number" id="min-favorites-input" min="0" max="10000">
   </div>
   <div class="settings-field">
-    <label for="clip-min-score-input">Natuurfilter, min. score % (0 = uit)</label>
+    <label for="clip-min-score-input">AI-filter (tags), min. score % (0 = uit)</label>
     <input type="number" id="clip-min-score-input" min="0" max="100">
   </div>
   <div class="settings-field settings-checkbox">

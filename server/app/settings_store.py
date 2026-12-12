@@ -36,8 +36,9 @@ FIELDS = {
     # Minimum aantal favorieten op Wallhaven. 0 = uit. Echte, mooie foto's
     # krijgen meestal veel favorieten; rommel en composieten weinig.
     "min_favorites": {"type": "int", "min": 0, "max": 10000, "default": 0},
-    # Natuurfilter (CLIP, zie clip_filter.py): minimale score in procenten,
-    # onder die waarde wordt een gedownloade afbeelding weggegooid. 0 = uit.
+    # AI-filter (CLIP, zie clip_filter.py; werkt met de include/exclude-tags):
+    # minimale score in procenten, eronder wordt een gedownloade afbeelding
+    # weggegooid. 0 = uit.
     "clip_min_score": {"type": "int", "min": 0, "max": 100, "default": 0},
 }
 

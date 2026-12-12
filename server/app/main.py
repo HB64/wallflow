@@ -9,6 +9,7 @@ import schedule
 import db
 import httpserver
 import settings_store
+import tags_store
 from wallhaven import WallhavenClient
 
 CONFIG_FILE = "/config/config.yaml"
@@ -25,7 +26,7 @@ DEFAULT_CHECK_INTERVAL_HOURS = 24  # laag houden i.v.m. netwerkbelasting
 DEFAULT_HTTP_PORT = 8080          # voor de screensaver-app (Android TV e.d.)
 SEARCH_DELAY_SECONDS = 1.5        # pauze tussen zoekopdrachten, tegen Wallhaven's rate limit
 MAX_ROTATIONS_PER_CYCLE = 20      # begrenst de schade als aanvullen na een grote batch mislukt
-MAX_CLIP_REJECTS_PER_CYCLE = 60   # stopt het aanvullen als de natuurfilter-drempel te streng blijkt
+MAX_CLIP_REJECTS_PER_CYCLE = 60   # stopt het aanvullen als de AI-filterdrempel te streng blijkt
 CHECK_DIR = WALLPAPER_DIR / ".check"  # download-map tijdens de beoordeling (wordt niet geserveerd)
 
 _APIKEY_PATTERN = re.compile(r"apikey=[^&\s]+")
@@ -133,14 +134,14 @@ def rotate_wallpaper(conn, wallhaven_id: str):
     log(f"Verwijderd: {row['filename']}")
 
 
-def clip_score(path: Path):
-    """Natuurscore (0.0 - 1.0) via clip_filter, of None als de beoordeling
+def clip_score(path: Path, include_tags, exclude_tags):
+    """(score, beste_match) via clip_filter, of None als de beoordeling
     mislukt. Bij een fout blijft de afbeelding dus staan."""
     try:
         import clip_filter  # pas hier laden: de server start ook zonder model
-        return clip_filter.nature_score(path)
+        return clip_filter.score(path, include_tags, exclude_tags)
     except Exception as e:
-        log(f"CLIP-beoordeling mislukt, afbeelding blijft staan: {type(e).__name__} - {e}")
+        log(f"AI-beoordeling mislukt, afbeelding blijft staan: {type(e).__name__} - {e}")
         return None
 
 
@@ -162,8 +163,9 @@ def fill_wallpapers(client: WallhavenClient, conn, needed: int, max_attempts: in
     attempt = 0
     rejected = 0
 
-    # Natuurfilter (instelbaar via /ui): 0 = uit. Wordt per cyclus gelezen.
+    # AI-filter (instelbaar via /ui): 0 = uit. Instelling en tags worden per cyclus gelezen.
     min_clip = settings_store.get_settings().get("clip_min_score", 0) / 100
+    include_tags, exclude_tags = tags_store.get_tags()
 
     while downloaded < needed and attempt < max_attempts and rejected < MAX_CLIP_REJECTS_PER_CYCLE:
         attempt += 1
@@ -201,16 +203,18 @@ def fill_wallpapers(client: WallhavenClient, conn, needed: int, max_attempts: in
                 continue  # al eerder gedownload (actief of al geroteerd)
 
             try:
-                score = None
+                score = match = None
 
                 if min_clip > 0:
                     # Eerst buiten de geserveerde map, zodat een afgekeurde
                     # afbeelding nooit even bij de Shield terecht kan komen.
                     path = client.download(wp, CHECK_DIR)
-                    score = clip_score(path)
+                    result = clip_score(path, include_tags, exclude_tags)
 
-                    if score is None:
+                    if result is None:
                         min_clip = 0  # beoordeling werkt niet: rest van deze cyclus zonder filter
+                    else:
+                        score, match = result
 
                     if score is not None and score < min_clip:
                         path.unlink(missing_ok=True)
@@ -219,7 +223,7 @@ def fill_wallpapers(client: WallhavenClient, conn, needed: int, max_attempts: in
                         db.add_wallpaper(conn, wp["id"], path.name, wp["extension"])
                         db.mark_rotated(conn, wp["id"])
                         rejected += 1
-                        log(f"Afgekeurd door natuurfilter (score {score:.2f} < {min_clip:.2f}): {path.name}")
+                        log(f"Afgekeurd door AI-filter (score {score:.2f} < {min_clip:.2f}, lijkt op '{match}'): {path.name}")
                         continue
 
                     path = path.replace(WALLPAPER_DIR / path.name)
@@ -228,7 +232,7 @@ def fill_wallpapers(client: WallhavenClient, conn, needed: int, max_attempts: in
 
                 db.add_wallpaper(conn, wp["id"], path.name, wp["extension"])
                 downloaded += 1
-                suffix = f" (natuurscore {score:.2f})" if score is not None else ""
+                suffix = f" (AI-score {score:.2f}, lijkt op '{match}')" if score is not None else ""
                 log(f"Gedownload: {path.name}{suffix}")
             except requests.RequestException as e:
                 log(f"Download mislukt voor {wp['id']}: {type(e).__name__} - {e}")
