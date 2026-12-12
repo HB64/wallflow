@@ -31,8 +31,11 @@ signingConfigs {
     buildTypes {
         release {
             isMinifyEnabled = false
-            if (System.getenv("KEYSTORE_PATH") != null) {
-                signingConfig = signingConfigs.getByName("release")
+            // GitHub: eigen keystore via omgevingsvariabelen. Lokaal: debug-sleutel.
+            signingConfig = if (System.getenv("KEYSTORE_PATH") != null) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
             }
         }
     }
