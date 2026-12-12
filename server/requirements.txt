@@ -3,3 +3,5 @@ PyYAML==6.0.2
 loguru==0.7.3
 schedule==1.2.2
 Pillow==11.3.0
+numpy==2.5.3
+onnxruntime==1.29.0

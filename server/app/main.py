@@ -25,6 +25,8 @@ DEFAULT_CHECK_INTERVAL_HOURS = 24  # laag houden i.v.m. netwerkbelasting
 DEFAULT_HTTP_PORT = 8080          # voor de screensaver-app (Android TV e.d.)
 SEARCH_DELAY_SECONDS = 1.5        # pauze tussen zoekopdrachten, tegen Wallhaven's rate limit
 MAX_ROTATIONS_PER_CYCLE = 20      # begrenst de schade als aanvullen na een grote batch mislukt
+MAX_CLIP_REJECTS_PER_CYCLE = 60   # stopt het aanvullen als de natuurfilter-drempel te streng blijkt
+CHECK_DIR = WALLPAPER_DIR / ".check"  # download-map tijdens de beoordeling (wordt niet geserveerd)
 
 _APIKEY_PATTERN = re.compile(r"apikey=[^&\s]+")
 
@@ -131,6 +133,17 @@ def rotate_wallpaper(conn, wallhaven_id: str):
     log(f"Verwijderd: {row['filename']}")
 
 
+def clip_score(path: Path):
+    """Natuurscore (0.0 - 1.0) via clip_filter, of None als de beoordeling
+    mislukt. Bij een fout blijft de afbeelding dus staan."""
+    try:
+        import clip_filter  # pas hier laden: de server start ook zonder model
+        return clip_filter.nature_score(path)
+    except Exception as e:
+        log(f"CLIP-beoordeling mislukt, afbeelding blijft staan: {type(e).__name__} - {e}")
+        return None
+
+
 def fill_wallpapers(client: WallhavenClient, conn, needed: int, max_attempts: int = 80):
     """Downloadt tot 'needed' nieuwe, nog niet eerder geziene wallpapers.
 
@@ -147,8 +160,12 @@ def fill_wallpapers(client: WallhavenClient, conn, needed: int, max_attempts: in
     """
     downloaded = 0
     attempt = 0
+    rejected = 0
 
-    while downloaded < needed and attempt < max_attempts:
+    # Natuurfilter (instelbaar via /ui): 0 = uit. Wordt per cyclus gelezen.
+    min_clip = settings_store.get_settings().get("clip_min_score", 0) / 100
+
+    while downloaded < needed and attempt < max_attempts and rejected < MAX_CLIP_REJECTS_PER_CYCLE:
         attempt += 1
 
         try:
@@ -184,10 +201,35 @@ def fill_wallpapers(client: WallhavenClient, conn, needed: int, max_attempts: in
                 continue  # al eerder gedownload (actief of al geroteerd)
 
             try:
-                path = client.download(wp, WALLPAPER_DIR)
+                score = None
+
+                if min_clip > 0:
+                    # Eerst buiten de geserveerde map, zodat een afgekeurde
+                    # afbeelding nooit even bij de Shield terecht kan komen.
+                    path = client.download(wp, CHECK_DIR)
+                    score = clip_score(path)
+
+                    if score is None:
+                        min_clip = 0  # beoordeling werkt niet: rest van deze cyclus zonder filter
+
+                    if score is not None and score < min_clip:
+                        path.unlink(missing_ok=True)
+                        # Zelfde behandeling als een handmatig verwijderde: het ID
+                        # blijft bekend en wordt dus nooit opnieuw gedownload.
+                        db.add_wallpaper(conn, wp["id"], path.name, wp["extension"])
+                        db.mark_rotated(conn, wp["id"])
+                        rejected += 1
+                        log(f"Afgekeurd door natuurfilter (score {score:.2f} < {min_clip:.2f}): {path.name}")
+                        continue
+
+                    path = path.replace(WALLPAPER_DIR / path.name)
+                else:
+                    path = client.download(wp, WALLPAPER_DIR)
+
                 db.add_wallpaper(conn, wp["id"], path.name, wp["extension"])
                 downloaded += 1
-                log(f"Gedownload: {path.name}")
+                suffix = f" (natuurscore {score:.2f})" if score is not None else ""
+                log(f"Gedownload: {path.name}{suffix}")
             except requests.RequestException as e:
                 log(f"Download mislukt voor {wp['id']}: {type(e).__name__} - {e}")
 
