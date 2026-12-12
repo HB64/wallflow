@@ -8,6 +8,8 @@ tags_store.py), zodat je die kunt aanpassen zonder rebuild of herstart.
 
 Endpoints:
 - GET    /wallpapers        -> JSON lijst van bestandsnamen
+- GET    /wallpapers-info   -> [{"name", "downloaded_at"}] uit de database,
+  alleen voor /ui (markering "Nieuw"); /wallpapers zelf blijft ongewijzigd.
 - GET    /wallpapers/<naam> -> de afbeelding zelf
 - DELETE /wallpapers/<naam> -> verwijdert het bestand (bijv. vanuit de
   screensaver-app). WallFlow's eigen rotatiecyclus merkt vanzelf dat het
@@ -106,7 +108,9 @@ UI_HTML = """<!DOCTYPE html>
   .settings-checkbox label { flex-direction:row; align-items:center; gap:8px; font-size:14px; color:#ccc; cursor:pointer; }
   .settings-checkbox input { width:auto; }
   .gallery { display:grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap:16px; margin-top:16px; }
-  .tile { background:#25252b; border-radius:8px; overflow:hidden; }
+  .tile { background:#25252b; border-radius:8px; overflow:hidden; position:relative; }
+  .tile .badge { position:absolute; top:8px; left:8px; background:#2e8b57; color:#fff; font-size:12px; padding:2px 8px; border-radius:10px; }
+  .tile .date { padding:0 8px 8px; font-size:11px; color:#888; }
   .tile img { width:100%; height:150px; object-fit:cover; display:block; }
   .tile .info { padding:8px; display:flex; justify-content:space-between; align-items:center; font-size:12px; gap:8px; }
   .tile .info span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -185,7 +189,7 @@ UI_HTML = """<!DOCTYPE html>
 </div>
 <pre id="log-box"></pre>
 
-<h2>Wallpapers</h2>
+<h2 id="gallery-title">Wallpapers</h2>
 <div class="gallery" id="gallery"></div>
 
 <script>
@@ -327,13 +331,38 @@ function waitForServer(attempt) {
   }, 2000);
 }
 
+var NEW_DAYS = 2;  // zo lang na het downloaden tonen we de markering "Nieuw"
+
+function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+function formatDate(d) {
+  return pad2(d.getDate()) + '-' + pad2(d.getMonth() + 1) + '-' + d.getFullYear();
+}
+
 function loadGallery() {
-  fetch('/wallpapers').then(function(r) { return r.json(); }).then(function(data) {
+  var listP = fetch('/wallpapers').then(function(r) { return r.json(); });
+  // De downloaddatums zijn alleen een extra; zonder blijft de galerij werken.
+  var infoP = fetch('/wallpapers-info').then(function(r) { return r.json(); }).catch(function() { return []; });
+  Promise.all([listP, infoP]).then(function(results) {
+    var data = results[0];
+    var downloaded = {};
+    results[1].forEach(function(item) { downloaded[item.name] = new Date(item.downloaded_at); });
+    var newCount = 0;
     var gallery = document.getElementById('gallery');
     gallery.innerHTML = '';
     data.wallpapers.forEach(function(name) {
       var tile = document.createElement('div');
       tile.className = 'tile';
+
+      var when = downloaded[name];
+      var hasDate = when && !isNaN(when.getTime());
+      if (hasDate && (Date.now() - when.getTime()) < NEW_DAYS * 86400000) {
+        var badge = document.createElement('div');
+        badge.className = 'badge';
+        badge.textContent = 'Nieuw';
+        tile.appendChild(badge);
+        newCount++;
+      }
 
       var img = document.createElement('img');
       img.src = '/wallpapers/' + encodeURIComponent(name);
@@ -354,8 +383,16 @@ function loadGallery() {
       info.appendChild(delBtn);
       tile.appendChild(img);
       tile.appendChild(info);
+      if (hasDate) {
+        var dateEl = document.createElement('div');
+        dateEl.className = 'date';
+        dateEl.textContent = 'Gedownload ' + formatDate(when);
+        tile.appendChild(dateEl);
+      }
       gallery.appendChild(tile);
     });
+    document.getElementById('gallery-title').textContent =
+      'Wallpapers' + (newCount > 0 ? ' (' + newCount + ' nieuw)' : '');
   });
 }
 
@@ -453,6 +490,14 @@ def make_handler(wallpaper_dir: Path, rotation_defaults: dict):
                 if p.is_file() and p.suffix.lower() in ALLOWED_EXTENSIONS
             )
             self._send_json(200, {"wallpapers": files})
+
+        def _list_wallpaper_info(self):
+            with db.get_connection() as conn:
+                rows = db.get_active_wallpapers(conn)
+            self._send_json(200, [
+                {"name": row["filename"], "downloaded_at": row["downloaded_at"]}
+                for row in rows
+            ])
 
         def _resolve_safe_path(self, filename):
             """
@@ -674,6 +719,10 @@ def make_handler(wallpaper_dir: Path, rotation_defaults: dict):
 
             if path in ("/wallpapers", "/wallpapers/"):
                 self._list_wallpapers()
+                return
+
+            if path == "/wallpapers-info":
+                self._list_wallpaper_info()
                 return
 
             if path.startswith("/wallpapers/"):
