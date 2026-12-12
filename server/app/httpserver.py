@@ -31,6 +31,13 @@ Endpoints:
 - POST   /settings  -> body met 1 of meer velden, werkt bij. Direct actief
   bij de eerstvolgende rotatiecyclus/zoekopdracht, geen herstart nodig.
 
+- GET    /log?lines=N -> de laatste N regels van wallflow.log (tekst,
+  standaard 200, maximaal 2000).
+
+- POST   /restart -> sluit het programma na ~1 seconde af. De container
+  start daarna vanzelf opnieuw, mits de stack een restart-policy heeft
+  (restart: unless-stopped of always).
+
 - GET    /ui  -> eenvoudige webpagina om tags te beheren en wallpapers te
   bekijken/verwijderen, rechtstreeks vanuit de browser (geen curl nodig).
 - GET    /    -> landingspagina met een link naar /ui.
@@ -40,12 +47,14 @@ Let op: geen authenticatie - bedoeld voor gebruik binnen je eigen LAN.
 
 import json
 import mimetypes
+import os
 import random
 import sys
 import threading
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import quote, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import db
 import settings_store
@@ -103,6 +112,9 @@ UI_HTML = """<!DOCTYPE html>
   .tile .info span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .tile button { background:#c0392b; border:none; color:#fff; padding:6px 8px; font-size:13px; border-radius:4px; cursor:pointer; flex-shrink:0; }
   #status { margin:10px 0; min-height:20px; color:#8f8; }
+  .log-row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+  .log-row select, .log-row button { padding:8px 14px; font-size:15px; border-radius:6px; border:1px solid #555; background:#222; color:#eee; cursor:pointer; }
+  #log-box { background:#111; border:1px solid #333; border-radius:6px; padding:10px; margin:0; height:320px; overflow:auto; font-family:monospace; font-size:12px; white-space:pre-wrap; word-break:break-all; }
 
   @media (max-width: 480px) {
     body { padding:12px; }
@@ -156,6 +168,18 @@ UI_HTML = """<!DOCTYPE html>
   </div>
   <button onclick="saveSettings()">Opslaan</button>
 </div>
+
+<h2>Log</h2>
+<div class="log-row">
+  <select id="log-lines" onchange="loadLog()">
+    <option value="100">Laatste 100 regels</option>
+    <option value="200" selected>Laatste 200 regels</option>
+    <option value="500">Laatste 500 regels</option>
+  </select>
+  <button onclick="loadLog()">Vernieuwen</button>
+  <button id="restart-btn" onclick="restartServer()" style="background:#c0392b;border-color:#c0392b;">Server herstarten</button>
+</div>
+<pre id="log-box"></pre>
 
 <h2>Wallpapers</h2>
 <div class="gallery" id="gallery"></div>
@@ -256,6 +280,46 @@ function saveSettings() {
   }).catch(function(e) { showStatus(e.message, true); });
 }
 
+function loadLog() {
+  var n = document.getElementById('log-lines').value;
+  fetch('/log?lines=' + encodeURIComponent(n)).then(function(r) {
+    if (!r.ok) { throw new Error('Log laden mislukt (status ' + r.status + ')'); }
+    return r.text();
+  }).then(function(text) {
+    var box = document.getElementById('log-box');
+    box.textContent = text || '(log is leeg)';
+    box.scrollTop = box.scrollHeight;
+  }).catch(function(e) { showStatus(e.message, true); });
+}
+
+function restartServer() {
+  if (!confirm('Server herstarten? Hij is een paar seconden niet bereikbaar.')) { return; }
+  var btn = document.getElementById('restart-btn');
+  btn.disabled = true;
+  fetch('/restart', { method: 'POST' }).then(function(r) {
+    if (!r.ok) { throw new Error('Herstarten mislukt (status ' + r.status + ')'); }
+    showStatus('Herstarten... even wachten', false);
+    waitForServer(0);
+  }).catch(function(e) { btn.disabled = false; showStatus(e.message, true); });
+}
+
+function waitForServer(attempt) {
+  var btn = document.getElementById('restart-btn');
+  if (attempt > 30) {
+    btn.disabled = false;
+    showStatus('Server komt niet terug - controleer de container in Dockhand', true);
+    return;
+  }
+  setTimeout(function() {
+    fetch('/settings', { cache: 'no-store' }).then(function(r) {
+      if (!r.ok) { throw new Error('nog niet klaar'); }
+      btn.disabled = false;
+      showStatus('Server is weer bereikbaar', false);
+      loadLog();
+    }).catch(function() { waitForServer(attempt + 1); });
+  }, 2000);
+}
+
 function loadGallery() {
   fetch('/wallpapers').then(function(r) { return r.json(); }).then(function(data) {
     var gallery = document.getElementById('gallery');
@@ -300,6 +364,7 @@ function deleteWallpaper(name, tile) {
 
 loadTags();
 loadSettings();
+loadLog();
 loadGallery();
 </script>
 </body>
@@ -339,6 +404,20 @@ __PREVIEW_BLOCK__
 </body>
 </html>
 """
+
+
+LOG_FILE = Path("/logs/wallflow.log")
+
+
+def _log(message: str):
+    """Schrijft naar hetzelfde logbestand en in hetzelfde formaat als main.log()."""
+    line = f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {message}"
+    print(line, flush=True)
+    try:
+        with open(LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
 
 
 def make_handler(wallpaper_dir: Path, rotation_defaults: dict):
@@ -441,7 +520,42 @@ def make_handler(wallpaper_dir: Path, rotation_defaults: dict):
                 self.send_error(404, "Wallpaper niet gevonden in database")
                 return
 
+            _log(f"Gezien gemeld: {filename} (van {self.client_address[0]})")
             self._send_json(200, {"status": "ok"})
+
+        def _serve_log(self, query):
+            try:
+                lines = int(parse_qs(query).get("lines", ["200"])[0])
+            except ValueError:
+                lines = 200
+            lines = max(1, min(lines, 2000))
+
+            try:
+                with open(LOG_FILE, "rb") as f:
+                    f.seek(0, 2)
+                    size = f.tell()
+                    # Alleen het eind van het bestand lezen; het log groeit onbegrensd.
+                    f.seek(max(0, size - 512 * 1024))
+                    data = f.read()
+                text = data.decode("utf-8", errors="replace")
+                tail = "\n".join(text.splitlines()[-lines:])
+            except FileNotFoundError:
+                tail = ""
+
+            body = tail.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _restart(self):
+            _log(f"Herstart aangevraagd via /ui (van {self.client_address[0]}).")
+            self._send_json(200, {"status": "restarting"})
+            # Even wachten zodat de respons de browser nog bereikt; daarna
+            # stopt het hele proces en start Docker de container opnieuw.
+            threading.Timer(1.0, lambda: os._exit(0)).start()
 
         def _get_tags(self):
             include_tags, exclude_tags = tags_store.get_tags()
@@ -536,7 +650,12 @@ def make_handler(wallpaper_dir: Path, rotation_defaults: dict):
             self.wfile.write(body)
 
         def do_GET(self):
-            path = urlparse(self.path).path
+            parsed = urlparse(self.path)
+            path = parsed.path
+
+            if path == "/log":
+                self._serve_log(parsed.query)
+                return
 
             if path == "/":
                 self._serve_landing()
@@ -575,6 +694,10 @@ def make_handler(wallpaper_dir: Path, rotation_defaults: dict):
 
             if path == "/settings":
                 self._update_settings()
+                return
+
+            if path == "/restart":
+                self._restart()
                 return
 
             if path.startswith("/wallpapers/") and path.endswith("/seen"):
